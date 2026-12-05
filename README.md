@@ -1,5 +1,6 @@
 # DeskLights
 
+![Downloads](https://img.shields.io/github/downloads/perrforator/DeskLights/total?color=brightgreen&label=downloads)
 ![Platform](https://img.shields.io/badge/platform-Windows-blue)
 ![.NET](https://img.shields.io/badge/.NET-10-purple)
 ![License](https://img.shields.io/badge/license-MIT-green)
