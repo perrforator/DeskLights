@@ -4,7 +4,7 @@
 ![.NET](https://img.shields.io/badge/.NET-10-purple)
 ![License](https://img.shields.io/badge/license-MIT-green)
 
-Christmas lights for your Desktop :3
+🎄Christmas lights for your Desktop :3💡
 
 A lightweight Windows desktop application that brings a decorative animated garland to the top edge of your desktop.
 
@@ -15,7 +15,7 @@ A lightweight Windows desktop application that brings a decorative animated garl
 
 - **Desktop Garland** — an animated decorative light garland along the top edge of your screen.
 - **Multiple Modes** — several animation modes to choose from.
-- **Custom Colors** — pick preset colors or create your own.
+- **Custom Colors** — pick preset colors (RGB, Warm Yellow, Violet) or create your own.
 - **Always on Top** — stays visible above other windows.
 - **Autostart** — launch with Windows via a simple checkbox.
 - **System Tray Controls** — access settings and controls from the tray.
@@ -25,6 +25,7 @@ A lightweight Windows desktop application that brings a decorative animated garl
 
 - Windows
 - .NET 10
+- Pentium 1 or higher🥀
 
 ## 🚀 Getting Started
 
@@ -33,10 +34,9 @@ A lightweight Windows desktop application that brings a decorative animated garl
 3. Run `DeskLights.exe`.
 4. Find the DeskLights icon in the system tray.
 5. Open the settings to customize the application.
+6. "Woow a christmas lights!"❄️
 
 ## 🌐 Languages
-
-DeskLights is being prepared for multilingual support.
 
 Available languages:
 
@@ -46,6 +46,7 @@ Available languages:
 ## 📦 Development
 
 DeskLights is built with C# and Windows Forms (WinForms).
+Built & Tested on Windows 10 2h22, i5 5200u, r5 m330 2gb.
 
 ---
 
