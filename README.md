@@ -46,7 +46,7 @@ Available languages:
 ## 📦 Development
 
 DeskLights is built with C# and Windows Forms (WinForms).
-Built & Tested on Windows 10 2h22, i5 5200u, r5 m330 2gb.
+Built & Tested on Windows 10 2H22, i5 5200u, r5 m330 2gb.
 
 ---
 
