@@ -8,6 +8,8 @@ namespace DeskLights;
 
 public partial class Form1 : Form
 {
+    private static readonly Color AcrylicKey = Color.FromArgb(1, 2, 3);
+    private const int WindowCornerRadius = 22;
     private enum GarlandPalette { Rgby, WarmYellow, Violet, Custom }
     private enum GarlandMode { Static, Twinkle, TwinkleAndSwap }
 
@@ -23,6 +25,8 @@ public partial class Form1 : Form
         public int Elasticity { get; set; } = 85;
         public int Sag { get; set; }
         public string Language { get; set; } = "System";
+        public bool AcrylicEnabled { get; set; } = true;
+        public string Theme { get; set; } = "Light";
     }
 
     private readonly SavedSettings settings = LoadSettings();
@@ -35,6 +39,9 @@ public partial class Form1 : Form
     private readonly ComboBox languageBox = new();
     private readonly Label languageLabel = new();
     private readonly RoundedCard languageContainer = new() { Radius = 10 };
+    private readonly Button acrylicButton = new();
+    private readonly Button themeButton = new();
+    private readonly ToolTip windowToolTip = new();
     private readonly ContextMenuStrip trayMenu = new();
     private ToolStripMenuItem? trayToggleItem;
     private readonly Button customColorButton = new();
@@ -46,8 +53,9 @@ public partial class Form1 : Form
     private readonly Label speedValue = new();
     private readonly Label elasticityValue = new();
     private readonly Label sagValue = new();
-    private readonly Panel settingsPanel = new();
+    private readonly ModernScrollPanel settingsPanel = new();
     private readonly Panel titleBar = new();
+    private readonly WindowFrameOverlay windowFrame = new();
     private readonly System.Windows.Forms.Timer animationTimer = new() { Interval = 20 };
     private Color customColor;
     private float elapsed;
@@ -56,6 +64,16 @@ public partial class Form1 : Form
     private bool syncingStartupBox;
     private readonly bool startInTray;
     private bool localizing;
+    private bool acrylicAvailable;
+    private bool IsDarkTheme => settings.Theme == "Dark";
+    private Color PageColor => IsDarkTheme ? Color.FromArgb(25, 30, 39) : Color.FromArgb(243, 245, 249);
+    private Color SurfaceColor => IsDarkTheme ? Color.FromArgb(34, 41, 52) : Color.White;
+    private Color InputColor => IsDarkTheme ? Color.FromArgb(29, 36, 47) : Color.FromArgb(248, 249, 252);
+    private Color PrimaryTextColor => IsDarkTheme ? Color.FromArgb(235, 239, 247) : Color.FromArgb(39, 49, 67);
+    private Color SecondaryTextColor => IsDarkTheme ? Color.FromArgb(174, 185, 202) : Color.FromArgb(94, 107, 130);
+    private Color BorderColor => IsDarkTheme ? Color.FromArgb(78, 91, 109) : Color.FromArgb(190, 198, 210);
+    private Color HoverColor => IsDarkTheme ? Color.FromArgb(48, 57, 71) : Color.FromArgb(239, 242, 248);
+    private const string SecondaryTextRole = "DeskLights.SecondaryText";
     private bool IsEnglish => settings.Language == "English"
         || (settings.Language == "System" && !System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName.Equals("ru", StringComparison.OrdinalIgnoreCase));
 
@@ -90,6 +108,7 @@ public partial class Form1 : Form
         BuildTrayIcon();
         ApplyLocalization();
         SyncSettingsToControls();
+        ApplyTheme();
         RebuildOverlays();
         animationTimer.Tick += (_, _) =>
         {
@@ -148,30 +167,33 @@ public partial class Form1 : Form
         MinimumSize = Size;
         MaximumSize = Size;
         Font = new Font("Segoe UI", 9.5f);
-        BackColor = Color.FromArgb(243, 245, 249);
+        BackColor = PageColor;
 
         titleBar.Dock = DockStyle.Top;
         titleBar.Height = 48;
-        titleBar.BackColor = Color.White;
+        titleBar.BackColor = SurfaceColor;
+        titleBar.SizeChanged += (_, _) => UpdateTopRoundedTitleBarRegion();
+        titleBar.Paint += PaintTopWindowFrame;
         var title = new Label { Text = "Desk Lights", Font = new Font("Segoe UI Semibold", 11), ForeColor = Color.FromArgb(39, 49, 67), AutoSize = true, Location = new Point(18, 15) };
         // Keep the language control in the fixed title bar so scrolling the settings cannot hide it.
-        languageContainer.Location = new Point(184, 7);
-        languageContainer.Size = new Size(208, 34);
-        languageContainer.BackColor = Color.FromArgb(244, 246, 250);
+        languageContainer.Location = new Point(164, 7);
+        languageContainer.Size = new Size(166, 34);
+        languageContainer.BackColor = InputColor;
         languageLabel.Text = "ЯЗЫК";
         languageLabel.Font = new Font("Segoe UI Semibold", 8.5f);
-        languageLabel.ForeColor = Color.FromArgb(94, 107, 130);
+        languageLabel.ForeColor = SecondaryTextColor;
+        languageLabel.AccessibleDescription = SecondaryTextRole;
         languageLabel.TextAlign = ContentAlignment.MiddleLeft;
-        languageLabel.Size = new Size(48, 20);
-        languageLabel.Location = new Point(10, 7);
+        languageLabel.Size = new Size(57, 20);
+        languageLabel.Location = new Point(7, 7);
         languageBox.DropDownStyle = ComboBoxStyle.DropDownList;
         languageBox.FlatStyle = FlatStyle.Flat;
         languageBox.Font = new Font("Segoe UI", 9);
-        languageBox.BackColor = Color.FromArgb(244, 246, 250);
-        languageBox.ForeColor = Color.FromArgb(39, 49, 67);
+        languageBox.BackColor = InputColor;
+        languageBox.ForeColor = PrimaryTextColor;
         languageBox.Items.AddRange(["System", "Русский", "English"]);
-        languageBox.Location = new Point(60, 3);
-        languageBox.Size = new Size(136, 28);
+        languageBox.Location = new Point(64, 3);
+        languageBox.Size = new Size(95, 28);
         languageBox.SelectedIndexChanged += (_, _) =>
         {
             if (localizing || languageBox.SelectedIndex < 0) return;
@@ -185,21 +207,53 @@ public partial class Form1 : Form
         var closeButton = CreateTitleButton("×");
         closeButton.Location = new Point(438, 8);
         closeButton.Click += (_, _) => Close();
-        titleBar.Controls.AddRange([title, languageContainer, minimizeButton, closeButton]);
+        themeButton.Text = "◐";
+        themeButton.Location = new Point(330, 8);
+        themeButton.Size = new Size(30, 30);
+        themeButton.FlatStyle = FlatStyle.Flat;
+        themeButton.FlatAppearance.BorderSize = 0;
+        themeButton.Font = new Font("Segoe UI Symbol", 11);
+        themeButton.Cursor = Cursors.Hand;
+        themeButton.AccessibleName = "Toggle dark theme";
+        themeButton.Click += (_, _) =>
+        {
+            settings.Theme = IsDarkTheme ? "Light" : "Dark";
+            SaveSettings();
+            RefreshAcrylicForTheme();
+        };
+        acrylicButton.Text = "◈";
+        acrylicButton.Location = new Point(362, 8);
+        acrylicButton.Size = new Size(32, 30);
+        acrylicButton.FlatStyle = FlatStyle.Flat;
+        acrylicButton.FlatAppearance.BorderSize = 0;
+        acrylicButton.Font = new Font("Segoe UI Symbol", 11);
+        acrylicButton.Cursor = Cursors.Hand;
+        acrylicButton.AccessibleName = "Acrylic background";
+        acrylicButton.Click += (_, _) =>
+        {
+            settings.AcrylicEnabled = !settings.AcrylicEnabled;
+            ApplyAcrylic();
+            UpdateAcrylicButton();
+            SaveSettings();
+        };
+        windowToolTip.SetToolTip(acrylicButton, "Acrylic background");
+        titleBar.Controls.AddRange([title, languageContainer, themeButton, acrylicButton, minimizeButton, closeButton]);
         languageContainer.Controls.Add(languageLabel);
         languageContainer.Controls.Add(languageBox);
         titleBar.MouseDown += BeginWindowDrag;
         title.MouseDown += BeginWindowDrag;
 
         settingsPanel.Dock = DockStyle.Fill;
-        settingsPanel.AutoScroll = true;
-        settingsPanel.BackColor = Color.FromArgb(243, 245, 249);
+        settingsPanel.AutoScroll = false;
+        settingsPanel.BackColor = PageColor;
+        settingsPanel.HandleCreated += (_, _) => ApplyAcrylic();
         Controls.Add(settingsPanel);
         Controls.Add(titleBar);
         titleBar.BringToFront();
 
-        settingsPanel.Controls.Add(new Label { Text = "Настройки гирлянды", Font = new Font("Segoe UI Semibold", 17), ForeColor = Color.FromArgb(35, 44, 60), AutoSize = true, Location = new Point(20, 53) });
-        settingsPanel.Controls.Add(new Label { Text = "Цвет, движение и положение на экране", Font = new Font("Segoe UI", 9.5f), ForeColor = Color.FromArgb(119, 130, 148), AutoSize = true, Location = new Point(22, 84) });
+        var introCard = CreateCard(46, 64);
+        introCard.Controls.Add(new Label { Text = "Настройки гирлянды", Font = new Font("Segoe UI Semibold", 17), ForeColor = PrimaryTextColor, AutoSize = true, Location = new Point(14, 4) });
+        introCard.Controls.Add(new Label { Text = "Цвет, движение и положение на экране", Font = new Font("Segoe UI", 9.5f), ForeColor = SecondaryTextColor, AccessibleDescription = SecondaryTextRole, AutoSize = true, Location = new Point(16, 36) });
 
         var enableCard = CreateCard(114, 104);
         enableCard.Controls.Add(new Label { Text = "Включить гирлянду", Font = new Font("Segoe UI Semibold", 10), ForeColor = Color.FromArgb(48, 58, 76), AutoSize = true, Location = new Point(15, 22) });
@@ -210,8 +264,8 @@ public partial class Form1 : Form
         startupBox.Text = "Запускать при старте Windows";
         startupBox.AutoSize = true;
         startupBox.FlatStyle = FlatStyle.Flat;
-        startupBox.BackColor = Color.White;
-        startupBox.ForeColor = Color.FromArgb(65, 76, 96);
+        startupBox.BackColor = SurfaceColor;
+        startupBox.ForeColor = SecondaryTextColor;
         startupBox.Font = new Font("Segoe UI", 9.5f);
         startupBox.Cursor = Cursors.Hand;
         startupBox.Location = new Point(13, 61);
@@ -237,8 +291,8 @@ public partial class Form1 : Form
         paletteBox.DropDownStyle = ComboBoxStyle.DropDownList;
         paletteBox.FlatStyle = FlatStyle.Flat;
         paletteBox.Font = new Font("Segoe UI", 9.5f);
-        paletteBox.BackColor = Color.FromArgb(248, 249, 252);
-        paletteBox.ForeColor = Color.FromArgb(48, 58, 76);
+        paletteBox.BackColor = InputColor;
+        paletteBox.ForeColor = PrimaryTextColor;
         paletteBox.Items.AddRange(IsEnglish ? ["RGBY", "Warm yellow", "Violet", "Custom color…"] : ["RGBY", "Тёплый жёлтый", "Фиолетовый", "Свой цвет…"]);
         paletteBox.Location = new Point(12, 39);
         paletteBox.Size = new Size(236, 30);
@@ -267,8 +321,8 @@ public partial class Form1 : Form
         modeBox.DropDownStyle = ComboBoxStyle.DropDownList;
         modeBox.FlatStyle = FlatStyle.Flat;
         modeBox.Font = new Font("Segoe UI", 9.5f);
-        modeBox.BackColor = Color.FromArgb(248, 249, 252);
-        modeBox.ForeColor = Color.FromArgb(48, 58, 76);
+        modeBox.BackColor = InputColor;
+        modeBox.ForeColor = PrimaryTextColor;
         modeBox.Items.AddRange(IsEnglish ? ["Static", "Twinkle", "Twinkle and swap"] : ["Статично", "Мерцание", "Мерцание с подменой"]);
         modeBox.Location = new Point(12, 34);
         modeBox.Size = new Size(394, 30);
@@ -294,13 +348,37 @@ public partial class Form1 : Form
         sagSlider.Minimum = -70; sagSlider.Maximum = 5; sagSlider.TickFrequency = 5;
         sagSlider.Size = new Size(394, 38);
         sagSlider.Scroll += (_, _) => { settings.Sag = sagSlider.Value; UpdateSagValue(); SaveSettings(); foreach (var overlay in overlays) overlay.UpdateSag(); };
+
+        windowFrame.BackColor = Color.Transparent;
+        windowFrame.Enabled = false;
+        windowFrame.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
+        windowFrame.Bounds = ClientRectangle;
+        Controls.Add(windowFrame);
+        windowFrame.BringToFront();
     }
 
     private RoundedCard CreateCard(int top, int height)
     {
-        var card = new RoundedCard { Location = new Point(18, top), Size = new Size(430, height), BackColor = Color.White, Radius = 14 };
+        var card = new RoundedCard { Location = new Point(18, top), Size = new Size(430, height), BackColor = SurfaceColor, Radius = 14 };
         settingsPanel.Controls.Add(card);
         return card;
+    }
+
+    private void RefreshAcrylicForTheme()
+    {
+        if (settings.AcrylicEnabled && IsHandleCreated)
+        {
+            try
+            {
+                SetAccentPolicy(Handle, new AccentPolicy { State = 0 });
+                DwmFlush();
+            }
+            catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException or BadImageFormatException) { }
+        }
+
+        ApplyAcrylic();
+        Invalidate(true);
+        Update();
     }
 
     private Label CreateCardLabel(string text, int x, int y) => new()
@@ -309,7 +387,7 @@ public partial class Form1 : Form
         AutoSize = true,
         Location = new Point(x, y),
         Font = new Font("Segoe UI Semibold", 9.5f),
-        ForeColor = Color.FromArgb(65, 76, 96)
+        ForeColor = PrimaryTextColor
     };
 
     private RoundedCard CreateSliderCard(string text, Label value, ModernSlider slider, int top)
@@ -321,7 +399,8 @@ public partial class Form1 : Form
         value.TextAlign = ContentAlignment.MiddleRight;
         value.Location = new Point(216, 9);
         value.Font = new Font("Segoe UI", 9);
-        value.ForeColor = Color.FromArgb(94, 107, 130);
+        value.ForeColor = SecondaryTextColor;
+        value.AccessibleDescription = SecondaryTextRole;
         card.Controls.Add(value);
         slider.Location = new Point(12, 43);
         card.Controls.Add(slider);
@@ -339,8 +418,23 @@ public partial class Form1 : Form
     private void BeginWindowDrag(object? sender, MouseEventArgs e)
     {
         if (e.Button != MouseButtons.Left) return;
-        ReleaseCapture();
-        SendMessage(Handle, 0xA1, (IntPtr)2, IntPtr.Zero);
+        bool restoreAcrylic = acrylicAvailable && settings.AcrylicEnabled;
+        animationTimer.Stop();
+        try
+        {
+            // Windows 10's acrylic compositor can lag during a native move. Use its
+            // lighter live blur while moving, then restore acrylic when the move ends.
+            if (restoreAcrylic) ApplyDragBackdrop();
+            ReleaseCapture();
+            SendMessage(Handle, 0xA1, (IntPtr)2, IntPtr.Zero);
+        }
+        finally
+        {
+            if (restoreAcrylic && !IsDisposed) ApplyAcrylic();
+            previousCursorPosition = Cursor.Position;
+            hasPreviousCursorPosition = true;
+            if (!IsDisposed) animationTimer.Start();
+        }
     }
 
     [DllImport("user32.dll")]
@@ -352,12 +446,285 @@ public partial class Form1 : Form
     protected override void OnSizeChanged(EventArgs e)
     {
         base.OnSizeChanged(e);
-        if (Width <= 0 || Height <= 0) return;
-        using var path = RoundedCard.CreateRoundedPath(new Rectangle(0, 0, Width, Height), 16);
-        var previous = Region;
-        Region = new Region(path);
-        previous?.Dispose();
+        UpdateRoundedRegion();
     }
+
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        ApplyAcrylic();
+    }
+
+    private void ApplyAcrylic()
+    {
+        acrylicAvailable = false;
+        if (settingsPanel.IsHandleCreated && settings.AcrylicEnabled && Environment.OSVersion.Version.Build >= 17134)
+        {
+            try
+            {
+                var policy = new AccentPolicy
+                {
+                    State = 4, // ACCENT_ENABLE_ACRYLICBLURBEHIND (Windows 10 1803+)
+                    Flags = 2,
+                    GradientColor = GetAcrylicGradientColor()
+                };
+                acrylicAvailable = SetAccentPolicy(Handle, policy);
+            }
+            catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException or BadImageFormatException) { }
+        }
+
+        if (!acrylicAvailable && IsHandleCreated)
+        {
+            try
+            {
+                SetAccentPolicy(Handle, new AccentPolicy { State = 0 });
+                settingsPanel.BackColor = PageColor;
+            }
+            catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException or BadImageFormatException) { }
+        }
+
+        settingsPanel.BackColor = acrylicAvailable ? AcrylicKey : PageColor;
+        BackColor = acrylicAvailable ? AcrylicKey : PageColor;
+        TransparencyKey = acrylicAvailable ? AcrylicKey : Color.Empty;
+        if (acrylicAvailable)
+        {
+            try { DwmFlush(); }
+            catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException or BadImageFormatException) { }
+        }
+        ApplyTheme();
+        UpdateRoundedRegion();
+        if (IsHandleCreated && !IsDisposed) BeginInvoke(UpdateRoundedRegion);
+        Invalidate();
+    }
+
+    private void ApplyTheme()
+    {
+        BackColor = acrylicAvailable ? AcrylicKey : PageColor;
+        titleBar.BackColor = SurfaceColor;
+        settingsPanel.BackColor = acrylicAvailable ? AcrylicKey : PageColor;
+        ApplyThemeToControl(this);
+        languageContainer.BackColor = InputColor;
+        languageBox.BackColor = InputColor;
+        UpdateCustomButton();
+        UpdateAcrylicButton();
+        UpdateThemeButton();
+        windowFrame.Invalidate();
+        Invalidate(true);
+    }
+
+    private void ApplyThemeToControl(Control control)
+    {
+        switch (control)
+        {
+            case RoundedCard card:
+                card.BackColor = ReferenceEquals(card, languageContainer) ? InputColor : SurfaceColor;
+                break;
+            case Label label:
+                label.ForeColor = label.AccessibleDescription == SecondaryTextRole ? SecondaryTextColor : PrimaryTextColor;
+                break;
+            case CheckBox checkBox:
+                checkBox.BackColor = SurfaceColor;
+                checkBox.ForeColor = SecondaryTextColor;
+                break;
+            case ComboBox comboBox:
+                comboBox.BackColor = InputColor;
+                comboBox.ForeColor = PrimaryTextColor;
+                break;
+            case Button button:
+                button.BackColor = SurfaceColor;
+                button.ForeColor = SecondaryTextColor;
+                button.FlatAppearance.MouseOverBackColor = HoverColor;
+                break;
+        }
+
+        foreach (Control child in control.Controls) ApplyThemeToControl(child);
+    }
+
+    private void UpdateAcrylicButton()
+    {
+        if (acrylicButton.IsDisposed) return;
+        acrylicButton.BackColor = acrylicAvailable
+            ? (IsDarkTheme ? Color.FromArgb(53, 65, 88) : Color.FromArgb(218, 228, 246))
+            : SurfaceColor;
+        acrylicButton.ForeColor = acrylicAvailable
+            ? (IsDarkTheme ? Color.FromArgb(174, 193, 239) : Color.FromArgb(57, 82, 145))
+            : SecondaryTextColor;
+        windowToolTip.SetToolTip(acrylicButton, IsEnglish
+            ? (acrylicAvailable ? "Turn off acrylic background" : "Turn on acrylic background")
+            : (acrylicAvailable ? "Выключить акриловый фон" : "Включить акриловый фон"));
+    }
+
+    private void UpdateThemeButton()
+    {
+        themeButton.BackColor = SurfaceColor;
+        themeButton.ForeColor = SecondaryTextColor;
+        themeButton.FlatAppearance.MouseOverBackColor = HoverColor;
+        windowToolTip.SetToolTip(themeButton, IsEnglish
+            ? (IsDarkTheme ? "Switch to light theme" : "Switch to dark theme")
+            : (IsDarkTheme ? "Включить светлую тему" : "Включить тёмную тему"));
+    }
+
+    private void UpdateRoundedRegion()
+    {
+        // WinForms can briefly report a zero/tiny client area while minimizing.
+        // Keep the last valid masks until the window is restored and laid out again.
+        if (WindowState == FormWindowState.Minimized || ClientSize.Width < 2 || ClientSize.Height < 2) return;
+        bool rounded = !settings.AcrylicEnabled;
+        var windowBounds = new Rectangle(Point.Empty, ClientSize);
+        using var path = RoundedCard.CreateRoundedPath(windowBounds, WindowCornerRadius);
+        var previous = Region;
+        Region = rounded ? new Region(path) : new Region(windowBounds);
+        previous?.Dispose();
+        if (IsHandleCreated)
+        {
+            if (rounded)
+            {
+                IntPtr nativeRegion = CreateRoundRectRgn(0, 0, ClientSize.Width, ClientSize.Height, WindowCornerRadius * 2, WindowCornerRadius * 2);
+                if (nativeRegion == IntPtr.Zero) return;
+                if (SetWindowRgn(Handle, nativeRegion, true) == 0) DeleteObject(nativeRegion);
+            }
+            else
+            {
+                SetWindowRgn(Handle, IntPtr.Zero, true);
+            }
+        }
+        UpdateTopRoundedTitleBarRegion();
+        // Keep the frame in the exact client bounds. Using the window's outer
+        // Width/Height here adds the non-client edge twice on borderless forms.
+        windowFrame.Bounds = new Rectangle(Point.Empty, ClientSize);
+        settingsPanel.UpdateRoundedClip(rounded ? WindowCornerRadius : 0);
+        windowFrame.UpdateFrameShape(rounded ? WindowCornerRadius : 0);
+        // Dock/layout operations can reorder child HWNDs; keep the outline above
+        // the title bar and scroll surface so it remains one continuous frame.
+        windowFrame.BringToFront();
+    }
+
+    private void UpdateTopRoundedTitleBarRegion()
+    {
+        if (titleBar.Width <= 0 || titleBar.Height <= 0) return;
+        if (settings.AcrylicEnabled)
+        {
+            var oldRegion = titleBar.Region;
+            titleBar.Region = new Region(titleBar.ClientRectangle);
+            oldRegion?.Dispose();
+            return;
+        }
+        int radius = Math.Min(WindowCornerRadius, Math.Min(titleBar.Width / 2, titleBar.Height));
+        if (radius <= 0) return;
+        int diameter = radius * 2;
+        using var path = new GraphicsPath();
+        path.StartFigure();
+        path.AddArc(0, 0, diameter, diameter, 180, 90);
+        path.AddLine(radius, 0, titleBar.Width - radius, 0);
+        path.AddArc(titleBar.Width - diameter, 0, diameter, diameter, 270, 90);
+        path.AddLine(titleBar.Width, radius, titleBar.Width, titleBar.Height);
+        path.AddLine(titleBar.Width, titleBar.Height, 0, titleBar.Height);
+        path.AddLine(0, titleBar.Height, 0, radius);
+        path.CloseFigure();
+        var old = titleBar.Region;
+        titleBar.Region = new Region(path);
+        old?.Dispose();
+    }
+
+    private void PaintTopWindowFrame(object? sender, PaintEventArgs e)
+    {
+        // The full rectangular acrylic frame is drawn by the top-level overlay.
+        if (settings.AcrylicEnabled) return;
+        if (titleBar.Width < 4 || titleBar.Height < 4) return;
+        e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+        e.Graphics.PixelOffsetMode = PixelOffsetMode.HighQuality;
+        int radius = Math.Min(WindowCornerRadius, Math.Min(titleBar.Width / 2, titleBar.Height));
+        if (radius <= 0)
+        {
+            using var squarePen = new Pen(GetAdaptiveBorderColor(), 2f);
+            e.Graphics.DrawLine(squarePen, 1, 1, titleBar.Width - 2, 1);
+            e.Graphics.DrawLine(squarePen, 1, 1, 1, titleBar.Height - 1);
+            e.Graphics.DrawLine(squarePen, titleBar.Width - 2, 1, titleBar.Width - 2, titleBar.Height - 1);
+            return;
+        }
+        float right = titleBar.Width - 1.5f;
+        float bottom = titleBar.Height - 1;
+        using var path = new GraphicsPath();
+        path.StartFigure();
+        path.AddArc(1, 1, radius * 2, radius * 2, 180, 90);
+        path.AddLine(1 + radius, 1, right - radius, 1);
+        path.AddArc(right - radius * 2, 1, radius * 2, radius * 2, 270, 90);
+        path.AddLine(right, radius + 1, right, bottom);
+        path.StartFigure();
+        path.AddLine(1.5f, radius + 1, 1.5f, bottom);
+        using var pen = new Pen(GetAdaptiveBorderColor(), 2f);
+        e.Graphics.DrawPath(pen, path);
+    }
+
+    private Color GetAdaptiveBorderColor() => IsDarkTheme
+        ? Color.FromArgb(78, 91, 109)
+        : Color.FromArgb(139, 149, 164);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct AccentPolicy { public int State; public int Flags; public int GradientColor; public int AnimationId; }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct WindowCompositionAttributeData { public int Attribute; public IntPtr Data; public int SizeOfData; }
+
+    private static bool SetAccentPolicy(IntPtr handle, AccentPolicy policy)
+    {
+        IntPtr memory = Marshal.AllocHGlobal(Marshal.SizeOf<AccentPolicy>());
+        try
+        {
+            Marshal.StructureToPtr(policy, memory, false);
+            var data = new WindowCompositionAttributeData { Attribute = 19, Data = memory, SizeOfData = Marshal.SizeOf<AccentPolicy>() };
+            return SetWindowCompositionAttribute(handle, ref data);
+        }
+        finally { Marshal.FreeHGlobal(memory); }
+    }
+
+    private void ApplyDragBackdrop()
+    {
+        // ACCENT_ENABLE_BLURBEHIND was removed from newer Windows 11 builds.
+        // Keep the moving background live there with a transparent gradient instead.
+        var blurPolicy = new AccentPolicy
+        {
+            State = 3,
+            Flags = 2,
+            GradientColor = GetDragBlurGradientColor()
+        };
+        if (Environment.OSVersion.Version.Build < 22621 && SetAccentPolicy(Handle, blurPolicy)) return;
+
+        var transparentPolicy = new AccentPolicy
+        {
+            State = 2,
+            Flags = 2,
+            GradientColor = GetDragBlurGradientColor()
+        };
+        SetAccentPolicy(Handle, transparentPolicy);
+    }
+
+    private int GetAcrylicGradientColor() => MakeAccentColor(IsDarkTheme ? Color.FromArgb(31, 38, 49) : Color.FromArgb(244, 247, 252), 0x90);
+
+    private int GetDragBlurGradientColor() => MakeAccentColor(IsDarkTheme ? Color.FromArgb(31, 38, 49) : Color.FromArgb(244, 247, 252), 0xB8);
+
+    private static int MakeAccentColor(Color tint, byte alpha) => unchecked((int)(
+        ((uint)alpha << 24) | ((uint)tint.B << 16) | ((uint)tint.G << 8) | tint.R));
+
+    [DllImport("user32.dll", EntryPoint = "SetWindowCompositionAttribute")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetWindowCompositionAttribute(IntPtr hwnd, ref WindowCompositionAttributeData data);
+
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmGetColorizationColor(out uint colorizationColor, out bool colorOpaqueBlend);
+
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmFlush();
+
+    [DllImport("user32.dll")]
+    private static extern int SetWindowRgn(IntPtr hWnd, IntPtr hRgn, [MarshalAs(UnmanagedType.Bool)] bool redraw);
+
+    [DllImport("gdi32.dll")]
+    private static extern IntPtr CreateRoundRectRgn(int left, int top, int right, int bottom, int ellipseWidth, int ellipseHeight);
+
+    [DllImport("gdi32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool DeleteObject(IntPtr hObject);
 
     private void BuildTrayIcon()
     {
@@ -390,6 +757,8 @@ public partial class Form1 : Form
             LocalizeItems(trayMenu.Items);
             languageLabel.Text = IsEnglish ? "LANGUAGE" : "ЯЗЫК";
             UpdateCustomButton();
+            UpdateThemeButton();
+            UpdateAcrylicButton();
             Text = IsEnglish ? "Desk Lights — desktop lights" : "Desk Lights — гирлянда";
             UpdatePositionValue();
             UpdateSagValue();
@@ -497,8 +866,8 @@ public partial class Form1 : Form
     private void UpdateCustomButton()
     {
         customColorButton.Enabled = settings.Palette == GarlandPalette.Custom;
-        customColorButton.BackColor = customColorButton.Enabled ? customColor : Color.FromArgb(238, 241, 247);
-        customColorButton.ForeColor = !customColorButton.Enabled ? Color.FromArgb(130, 140, 157) : customColor.GetBrightness() < .55f ? Color.White : Color.FromArgb(42, 51, 68);
+        customColorButton.BackColor = customColorButton.Enabled ? customColor : InputColor;
+        customColorButton.ForeColor = !customColorButton.Enabled ? SecondaryTextColor : customColor.GetBrightness() < .55f ? Color.White : PrimaryTextColor;
         customColorButton.Text = IsEnglish
             ? (customColorButton.Enabled ? "Choose color…" : "Custom RGB…")
             : (customColorButton.Enabled ? "Выбрать цвет…" : "Свой RGB…");
@@ -604,7 +973,7 @@ public partial class Form1 : Form
     {
         try
         {
-            settings.Version = 3;
+            settings.Version = 4;
             Directory.CreateDirectory(Application.LocalUserAppDataPath);
             File.WriteAllText(Path.Combine(Application.LocalUserAppDataPath, "settings.json"), JsonSerializer.Serialize(settings));
         }
@@ -614,6 +983,322 @@ public partial class Form1 : Form
     private static Color ParseColor(string value, Color fallback) =>
         value.Length == 7 && value[0] == '#' && int.TryParse(value[1..], System.Globalization.NumberStyles.HexNumber, null, out var rgb)
             ? Color.FromArgb((rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255) : fallback;
+
+    private sealed class ModernScrollPanel : Panel
+    {
+        private readonly Dictionary<Control, int> originalTop = [];
+        private int scrollOffset;
+        private int targetScrollOffset;
+        private int maxScroll;
+        private int thumbGrabOffset;
+        private bool draggingThumb;
+        private bool thumbHovered;
+        private int cornerRadius = 22;
+        private readonly System.Windows.Forms.Timer scrollTimer = new() { Interval = 15 };
+
+        public ModernScrollPanel()
+        {
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint |
+                     ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+            TabStop = false;
+            scrollTimer.Tick += (_, _) => AdvanceScrollAnimation();
+        }
+
+        protected override void OnControlAdded(ControlEventArgs e)
+        {
+            base.OnControlAdded(e);
+            if (e.Control is not { } control) return;
+            originalTop[control] = control.Top + scrollOffset;
+            AttachMouseWheel(control);
+            RecalculateScrollRange();
+        }
+
+        protected override void OnControlRemoved(ControlEventArgs e)
+        {
+            if (e.Control is { } control) originalTop.Remove(control);
+            base.OnControlRemoved(e);
+            RecalculateScrollRange();
+        }
+
+        protected override void OnSizeChanged(EventArgs e)
+        {
+            base.OnSizeChanged(e);
+            UpdateRoundedClip(cornerRadius);
+            RecalculateScrollRange();
+        }
+
+        protected override void OnMouseWheel(MouseEventArgs e)
+        {
+            base.OnMouseWheel(e);
+            ScrollBy((int)Math.Round(-e.Delta * .42));
+        }
+
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            base.OnMouseDown(e);
+            if (e.Button != MouseButtons.Left || maxScroll <= 0 || e.X < Width - 22) return;
+            Rectangle thumb = GetThumbBounds();
+            if (thumb.Contains(e.Location))
+            {
+                draggingThumb = true;
+                thumbGrabOffset = e.Y - thumb.Top;
+                Capture = true;
+                return;
+            }
+
+            ScrollBy(e.Y < thumb.Top ? -ClientSize.Height : ClientSize.Height);
+        }
+
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            base.OnMouseMove(e);
+            if (draggingThumb)
+            {
+                Rectangle track = GetTrackBounds();
+                Rectangle thumb = GetThumbBounds();
+                int travel = Math.Max(1, track.Height - thumb.Height);
+                int thumbTop = Math.Clamp(e.Y - thumbGrabOffset, track.Top, track.Bottom - thumb.Height);
+                SetScrollOffset((int)Math.Round((thumbTop - track.Top) * (double)maxScroll / travel));
+                return;
+            }
+
+            bool hover = GetThumbBounds().Contains(e.Location) || (maxScroll > 0 && e.X >= Width - 22);
+            if (hover != thumbHovered)
+            {
+                thumbHovered = hover;
+                Invalidate(GetTrackBounds());
+            }
+        }
+
+        protected override void OnMouseUp(MouseEventArgs e)
+        {
+            base.OnMouseUp(e);
+            if (e.Button != MouseButtons.Left || !draggingThumb) return;
+            draggingThumb = false;
+            Capture = false;
+        }
+
+        protected override void OnMouseLeave(EventArgs e)
+        {
+            base.OnMouseLeave(e);
+            if (thumbHovered && !draggingThumb)
+            {
+                thumbHovered = false;
+                Invalidate(GetTrackBounds());
+            }
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            base.OnPaint(e);
+            e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            if (maxScroll <= 0 || Height < 1) return;
+            Rectangle track = GetTrackBounds();
+            Rectangle thumb = GetThumbBounds();
+            bool dark = FindForm() is Form1 form && form.IsDarkTheme;
+            Color thumbColor = dark
+                ? (thumbHovered || draggingThumb ? Color.FromArgb(150, 166, 188) : Color.FromArgb(82, 96, 116))
+                : (thumbHovered || draggingThumb ? Color.FromArgb(132, 145, 164) : Color.FromArgb(199, 207, 218));
+            using var brush = new SolidBrush(thumbColor);
+            using var path = RoundedCard.CreateRoundedPath(thumb, Math.Max(2, thumb.Width / 2));
+            e.Graphics.FillPath(brush, path);
+        }
+
+        public void UpdateRoundedClip(int radius)
+        {
+            cornerRadius = radius;
+            if (Width <= 0 || Height <= 0) return;
+            if (radius <= 0)
+            {
+                var previous = Region;
+                Region = new Region(ClientRectangle);
+                previous?.Dispose();
+                Invalidate();
+                return;
+            }
+            int r = Math.Min(radius, Math.Min(Width / 2, Height / 2));
+            using var path = CreateBottomRoundedPath(new Rectangle(0, 0, Width, Height), r);
+            var old = Region;
+            Region = new Region(path);
+            old?.Dispose();
+        }
+
+        private void AttachMouseWheel(Control control)
+        {
+            control.MouseWheel += (_, e) => ScrollBy((int)Math.Round(-e.Delta * .42));
+            control.ControlAdded += (_, e) =>
+            {
+                if (e.Control is { } child) AttachMouseWheel(child);
+            };
+            foreach (Control child in control.Controls) AttachMouseWheel(child);
+        }
+
+        private void RecalculateScrollRange()
+        {
+            int contentBottom = originalTop.Count == 0 ? 0 : originalTop.Max(pair => pair.Value + pair.Key.Height);
+            maxScroll = Math.Max(0, contentBottom + 14 - ClientSize.Height);
+            targetScrollOffset = Math.Clamp(targetScrollOffset, 0, maxScroll);
+            if (scrollOffset > maxScroll) SetScrollOffset(maxScroll);
+            Invalidate();
+        }
+
+        private void ScrollBy(int amount)
+        {
+            targetScrollOffset = Math.Clamp(targetScrollOffset + amount, 0, maxScroll);
+            if (targetScrollOffset == scrollOffset) return;
+            if (!scrollTimer.Enabled) scrollTimer.Start();
+        }
+
+        private void AdvanceScrollAnimation()
+        {
+            int distance = targetScrollOffset - scrollOffset;
+            if (distance == 0)
+            {
+                scrollTimer.Stop();
+                return;
+            }
+
+            int step = Math.Min(28, Math.Max(1, (int)Math.Ceiling(Math.Abs(distance) * .34)));
+            if (Math.Abs(distance) <= step) SetScrollOffset(targetScrollOffset, preserveTarget: true);
+            else SetScrollOffset(scrollOffset + Math.Sign(distance) * step, preserveTarget: true);
+            if (scrollOffset == targetScrollOffset) scrollTimer.Stop();
+        }
+
+        private void SetScrollOffset(int value, bool preserveTarget = false)
+        {
+            int next = Math.Clamp(value, 0, maxScroll);
+            int delta = next - scrollOffset;
+            if (delta == 0) return;
+            if (!preserveTarget) scrollTimer.Stop();
+            scrollOffset = next;
+            if (!preserveTarget) targetScrollOffset = next;
+
+            var oldBounds = new List<Rectangle>(originalTop.Count);
+            SuspendLayout();
+            try
+            {
+                foreach (var pair in originalTop)
+                {
+                    Control card = pair.Key;
+                    if (card.IsDisposed) continue;
+                    oldBounds.Add(card.Bounds);
+                    if (card.IsHandleCreated) SendMessage(card.Handle, 0x000B, IntPtr.Zero, IntPtr.Zero);
+                    card.Top = pair.Value - scrollOffset;
+                }
+            }
+            finally
+            {
+                ResumeLayout(false);
+                foreach (Control card in originalTop.Keys)
+                {
+                    if (card.IsDisposed || !card.IsHandleCreated) continue;
+                    SendMessage(card.Handle, 0x000B, (IntPtr)1, IntPtr.Zero);
+                    card.Invalidate(true);
+                }
+            }
+            foreach (Rectangle bounds in oldBounds) Invalidate(bounds);
+            Invalidate(GetTrackBounds());
+        }
+
+        private static GraphicsPath CreateBottomRoundedPath(Rectangle bounds, int radius)
+        {
+            var path = new GraphicsPath();
+            if (bounds.Width <= 0 || bounds.Height <= 0) return path;
+            int r = Math.Min(radius, Math.Min(bounds.Width / 2, bounds.Height / 2));
+            if (r <= 0)
+            {
+                path.AddRectangle(bounds);
+                return path;
+            }
+            path.StartFigure();
+            path.AddLine(bounds.Left, bounds.Top, bounds.Right, bounds.Top);
+            path.AddLine(bounds.Right, bounds.Top, bounds.Right, bounds.Bottom - r);
+            path.AddArc(bounds.Right - r * 2, bounds.Bottom - r * 2, r * 2, r * 2, 0, 90);
+            path.AddLine(bounds.Right - r, bounds.Bottom, bounds.Left + r, bounds.Bottom);
+            path.AddArc(bounds.Left, bounds.Bottom - r * 2, r * 2, r * 2, 90, 90);
+            path.AddLine(bounds.Left, bounds.Bottom - r, bounds.Left, bounds.Top);
+            path.CloseFigure();
+            return path;
+        }
+
+        private Rectangle GetTrackBounds() => new(Width - 11, 9, 6, Math.Max(1, Height - 18));
+
+        private Rectangle GetThumbBounds()
+        {
+            Rectangle track = GetTrackBounds();
+            int contentHeight = maxScroll + ClientSize.Height;
+            int thumbHeight = maxScroll <= 0 || contentHeight <= 0
+                ? track.Height
+                : Math.Clamp((int)Math.Round(track.Height * ClientSize.Height / (double)contentHeight), Math.Min(34, track.Height), track.Height);
+            int travel = Math.Max(0, track.Height - thumbHeight);
+            int thumbTop = maxScroll == 0 ? track.Top : track.Top + (int)Math.Round(travel * scrollOffset / (double)maxScroll);
+            return new Rectangle(track.X, thumbTop, track.Width, thumbHeight);
+        }
+    }
+
+    private sealed class WindowFrameOverlay : Control
+    {
+        private int radius = WindowCornerRadius;
+
+        public WindowFrameOverlay()
+        {
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint |
+                     ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw |
+                     ControlStyles.SupportsTransparentBackColor, true);
+            TabStop = false;
+        }
+
+        protected override void OnSizeChanged(EventArgs e)
+        {
+            base.OnSizeChanged(e);
+            UpdateFrameShape(radius);
+        }
+
+        public void UpdateFrameShape(int cornerRadius)
+        {
+            radius = cornerRadius;
+            if (Width <= 0 || Height <= 0) return;
+            using var outerPath = RoundedCard.CreateRoundedPath(new Rectangle(0, 0, Width, Height), radius);
+            int inset = 4;
+            using var innerPath = RoundedCard.CreateRoundedPath(
+                new Rectangle(inset, inset, Math.Max(1, Width - inset * 2), Math.Max(1, Height - inset * 2)),
+                radius <= 0 ? 0 : Math.Max(2, radius - inset));
+            using var frameRegion = new Region(outerPath);
+            frameRegion.Exclude(innerPath);
+            var old = Region;
+            Region = frameRegion.Clone();
+            old?.Dispose();
+            Invalidate();
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            base.OnPaint(e);
+            if (Width < 4 || Height < 4 || FindForm() is not Form1 owner) return;
+            e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            e.Graphics.PixelOffsetMode = PixelOffsetMode.HighQuality;
+            using var pen = new Pen(owner.GetAdaptiveBorderColor(), 2.0f);
+            if (radius <= 0)
+            {
+                e.Graphics.DrawRectangle(pen, 1, 1, Width - 3, Height - 3);
+            }
+            else
+            {
+                using var path = RoundedCard.CreateRoundedPath(new Rectangle(1, 1, Width - 3, Height - 3), radius);
+                e.Graphics.DrawPath(pen, path);
+            }
+        }
+
+        protected override void WndProc(ref Message m)
+        {
+            if (m.Msg == 0x0084) // WM_NCHITTEST: pass edge input to the controls beneath this paint-only layer.
+            {
+                m.Result = (IntPtr)(-1); // HTTRANSPARENT
+                return;
+            }
+            base.WndProc(ref m);
+        }
+    }
 
     private sealed class RoundedCard : Panel
     {
@@ -647,7 +1332,8 @@ public partial class Form1 : Form
             base.OnPaint(e);
             e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
             using var path = CreateRoundedPath(new Rectangle(1, 1, Math.Max(1, Width - 2), Math.Max(1, Height - 2)), radius);
-            using var pen = new Pen(Color.FromArgb(229, 233, 241), 1);
+            Color border = FindForm() is Form1 form ? form.BorderColor : Color.FromArgb(229, 233, 241);
+            using var pen = new Pen(border, 1);
             e.Graphics.DrawPath(pen, path);
         }
 
@@ -663,6 +1349,12 @@ public partial class Form1 : Form
         internal static GraphicsPath CreateRoundedPath(Rectangle bounds, int radius)
         {
             var path = new GraphicsPath();
+            if (bounds.Width <= 0 || bounds.Height <= 0) return path;
+            if (radius <= 0)
+            {
+                path.AddRectangle(bounds);
+                return path;
+            }
             int diameter = Math.Min(radius * 2, Math.Min(bounds.Width, bounds.Height));
             var arc = new Rectangle(bounds.X, bounds.Y, diameter, diameter);
             path.AddArc(arc, 180, 90);
@@ -738,8 +1430,12 @@ public partial class Form1 : Form
             float y = 13;
             float fraction = maximum == minimum ? 0 : (value - minimum) / (float)(maximum - minimum);
             float thumbX = left + fraction * (right - left);
+            var dark = (FindForm() as Form1)?.IsDarkTheme == true;
             Color accent = Enabled ? Color.FromArgb(83, 111, 232) : Color.FromArgb(171, 181, 199);
-            using (var inactive = new Pen(Color.FromArgb(225, 230, 239), 4) { StartCap = LineCap.Round, EndCap = LineCap.Round })
+            Color trackColor = dark ? Color.FromArgb(67, 79, 97) : Color.FromArgb(225, 230, 239);
+            Color tickColor = dark ? Color.FromArgb(99, 112, 132) : Color.FromArgb(189, 198, 214);
+            Color thumbColor = dark ? Color.FromArgb(44, 53, 67) : Color.White;
+            using (var inactive = new Pen(trackColor, 4) { StartCap = LineCap.Round, EndCap = LineCap.Round })
                 g.DrawLine(inactive, left, y, right, y);
             using (var active = new Pen(accent, 4) { StartCap = LineCap.Round, EndCap = LineCap.Round })
                 g.DrawLine(active, left, y, thumbX, y);
@@ -747,12 +1443,12 @@ public partial class Form1 : Form
             for (int tick = minimum; tick <= maximum; tick += tickFrequency)
             {
                 float tickX = left + ((tick - minimum) / (float)Math.Max(1, maximum - minimum)) * (right - left);
-                using var tickBrush = new SolidBrush(Color.FromArgb(189, 198, 214));
+                using var tickBrush = new SolidBrush(tickColor);
                 g.FillEllipse(tickBrush, tickX - 1.2f, 24, 2.4f, 2.4f);
                 if (maximum - tick < tickFrequency) break;
             }
 
-            using var thumbFill = new SolidBrush(Color.White);
+            using var thumbFill = new SolidBrush(thumbColor);
             using var thumbOutline = new Pen(accent, Focused ? 2.5f : 2f);
             g.FillEllipse(thumbFill, thumbX - 8, y - 8, 16, 16);
             g.DrawEllipse(thumbOutline, thumbX - 8, y - 8, 16, 16);
@@ -867,10 +1563,14 @@ public partial class Form1 : Form
             e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
             var track = new Rectangle(2, 4, Width - 4, Height - 8);
             using var trackPath = RoundedCard.CreateRoundedPath(track, track.Height / 2);
-            using var trackBrush = new SolidBrush(!Enabled ? Color.FromArgb(225, 229, 237) : Checked ? Color.FromArgb(83, 111, 232) : Color.FromArgb(213, 219, 230));
+            var dark = (FindForm() as Form1)?.IsDarkTheme == true;
+            using var trackBrush = new SolidBrush(!Enabled
+                ? (dark ? Color.FromArgb(57, 67, 82) : Color.FromArgb(225, 229, 237))
+                : Checked ? Color.FromArgb(83, 111, 232)
+                : (dark ? Color.FromArgb(74, 86, 103) : Color.FromArgb(213, 219, 230)));
             e.Graphics.FillPath(trackBrush, trackPath);
             float knobX = Checked ? Width - 20 : 6;
-            using var knobBrush = new SolidBrush(Color.White);
+            using var knobBrush = new SolidBrush(dark ? Color.FromArgb(228, 233, 242) : Color.White);
             e.Graphics.FillEllipse(knobBrush, knobX, 7, 14, 14);
         }
     }
@@ -1115,10 +1815,14 @@ public partial class Form1 : Form
             base.OnPaint(e);
             if (!owner.settings.Enabled) return;
             var g = e.Graphics;
+            // Keep the color-key background untouched by translucent brushes while
+            // smoothing the opaque wire and bulb silhouettes.
             g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+            g.CompositingQuality = CompositingQuality.HighQuality;
             EnsureRopes();
             const int spacing = 26;
-            using (var wire = new Pen(Color.FromArgb(100, 54, 72, 53), 1f))
+            using (var wire = new Pen(Color.FromArgb(35, 38, 35), 1f))
             {
                 foreach (var rope in ropes)
                 {
@@ -1138,17 +1842,43 @@ public partial class Form1 : Form
                     float y = wireY + 15;
                     float brightness = owner.GetBrightness(globalBulbIndex);
                     var color = owner.GetBulbColor(owner.GetColorIndex(globalBulbIndex));
-                    using var glow = new SolidBrush(Color.FromArgb((int)(24 + brightness * 37), color));
-                    using var halo = new SolidBrush(Color.FromArgb((int)(14 + brightness * 18), color));
-                    using var bulb = new SolidBrush(Color.FromArgb((int)(85 + brightness * 170), color));
-                    using var socket = new SolidBrush(Color.FromArgb(225, 59, 67, 55));
-                    g.FillEllipse(halo, x - 6.5f, y - 5, 13, 15);
-                    g.FillRectangle(socket, x - 2, wireY + 2, 4, 6);
-                    g.FillRectangle(socket, x - 1.5f, wireY + 7, 3, 2);
-                    g.FillEllipse(glow, x - 4, y - 2.5f, 8, 9.5f);
-                    g.FillEllipse(bulb, x - 2.75f, y - 2, 5.5f, 7);
-                    using var shine = new SolidBrush(Color.FromArgb((int)(70 + brightness * 80), Color.White));
-                    g.FillEllipse(shine, x - 1.5f, y - 1, 1.5f, 2.5f);
+                    // A small metal socket and elongated glass drop, matching the
+                    // classic string-light bulbs in the supplied reference image.
+                    using var socketShadow = new SolidBrush(Color.FromArgb(21, 24, 23));
+                    using var socketMetal = new LinearGradientBrush(
+                        new RectangleF(x - 1.8f, wireY + 1, 3.6f, 5),
+                        Color.FromArgb(91, 83, 55), Color.FromArgb(205, 177, 112),
+                        LinearGradientMode.Horizontal);
+                    g.FillRectangle(socketShadow, x - 2, wireY + 1, 4, 5);
+                    g.FillRectangle(socketMetal, x - 1.6f, wireY + 2, 3.2f, 3);
+                    using (var socketRim = new Pen(Color.FromArgb(225, 199, 139), .7f))
+                        g.DrawLine(socketRim, x - 1.7f, wireY + 4.7f, x + 1.7f, wireY + 4.7f);
+
+                    float bulbTop = wireY + 5;
+                    using var bulbPath = new GraphicsPath();
+                    bulbPath.StartFigure();
+                    bulbPath.AddBezier(x - 1.25f, bulbTop, x - 1.5f, bulbTop + 1.6f, x - 4.2f, bulbTop + 5.3f, x - 3.1f, bulbTop + 8.3f);
+                    bulbPath.AddBezier(x - 3.1f, bulbTop + 8.3f, x - 2.2f, bulbTop + 11.6f, x + 2.2f, bulbTop + 11.6f, x + 3.1f, bulbTop + 8.3f);
+                    bulbPath.AddBezier(x + 3.1f, bulbTop + 8.3f, x + 4.2f, bulbTop + 5.3f, x + 1.5f, bulbTop + 1.6f, x + 1.25f, bulbTop);
+                    bulbPath.CloseFigure();
+                    float lightLevel = .55f + brightness * .45f;
+                    Color glassColor = Color.FromArgb(
+                        (int)(color.R * lightLevel), (int)(color.G * lightLevel), (int)(color.B * lightLevel));
+                    Color highlightColor = Color.FromArgb(
+                        Math.Min(255, (int)(glassColor.R + 55)),
+                        Math.Min(255, (int)(glassColor.G + 55)),
+                        Math.Min(255, (int)(glassColor.B + 55)));
+                    using var glass = new PathGradientBrush(bulbPath)
+                    {
+                        CenterPoint = new PointF(x - .8f, bulbTop + 6.3f),
+                        CenterColor = highlightColor,
+                        SurroundColors = [glassColor]
+                    };
+                    g.FillPath(glass, bulbPath);
+                    using var bulbEdge = new Pen(Color.FromArgb(color.R / 2, color.G / 2, color.B / 2), 1f);
+                    g.DrawPath(bulbEdge, bulbPath);
+                    using var shine = new Pen(Color.White, 1f);
+                    g.DrawLine(shine, x - 1.6f, bulbTop + 3.2f, x - 2.1f, bulbTop + 6.3f);
                     globalBulbIndex++;
                 }
             }
