@@ -9,8 +9,7 @@
 
 A lightweight Windows desktop application that brings a decorative animated garland to the top edge of your desktop.
 
-![DeskLights screenshot](icon.jpg)
-<!-- Замени icon.jpg на скриншот или гифку, когда добавишь -->
+![DeskLights screenshot](screenshot.jpg)
 
 ## ✨ Features
 
@@ -21,17 +20,18 @@ A lightweight Windows desktop application that brings a decorative animated garl
 - **Autostart** — launch with Windows via a simple checkbox.
 - **System Tray Controls** — access settings and controls from the tray.
 - **Lightweight** — runs quietly in the background, tested on i5 5200u.
+- **Real Physics** — reacts on cursor and has real physics.
 
 ## 🖥️ Compatibility
 
 - Windows
-- .NET 10
+- .NET 10 (optional)
 - Pentium 1 or higher🥀
 
 ## 🚀 Getting Started
 
 1. Download the latest version from the [releases page](../../releases).
-2. Unzip somewhere.
+2. Unzip somewhere if needed.
 3. Run `DeskLights.exe`.
 4. Find the DeskLights icon in the system tray.
 5. Open the settings to customize the application.
@@ -48,6 +48,7 @@ Available languages:
 
 DeskLights is built with C# and Windows Forms (WinForms).
 Built & Tested on Windows 10 2H22, i5 5200u, r5 m330 2gb.
+Vibecoded✌️
 
 ---
 
