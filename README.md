@@ -9,7 +9,7 @@
 
 A lightweight Windows desktop application that brings a decorative animated garland to the top edge of your desktop.
 
-![DeskLights screenshot](screenshot.jpg)
+![DeskLights screenshot](screenshot.png)
 
 ## ✨ Features
 
